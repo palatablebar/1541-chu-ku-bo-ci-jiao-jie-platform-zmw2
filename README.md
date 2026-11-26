@@ -11,7 +11,7 @@ docker compose up -d --build
 访问 `http://127.0.0.1:18640`。样例是可复算的模拟班次，涵盖正常历史、较迟回执、最新冲突版、缺测单和临时分区。
 
 ```sh
-docker compose exec -T app python -m waveclerk.entry evaluate --capacity 8 --strategy focus
+docker compose exec -T app python -m waveclerk.entry evaluate --capacity 8 --strategy focus --review-slots 4
 docker compose exec -T app pytest -q
 docker compose down --remove-orphans
 ```

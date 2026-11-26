@@ -52,3 +52,7 @@ class Plan:
     capacity: int
     balance: int
     used_by_group: tuple[tuple[str, int], ...]
+    trigger: float = RISK_CUTOFF
+
+    def policy_trigger(self):
+        return self.trigger

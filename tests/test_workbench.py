@@ -7,7 +7,8 @@ ROUTE = '/api/waveclerk'
 
 def test_preset_workbench_has_real_business_rows():
     output = app.test_client().get(ROUTE+'/overview').get_json()
-    assert len(output['metrics']) == 5 and len(output['sections']) == 8
+    assert len(output['metrics']) == 7 and len(output['sections']) == 9
+    assert output['sections'][8]['key'] == 'release_gate'
     assert len(output['rows']) >= 10
     assert output['model'] == 'Huber 稳健时长回归'
 
@@ -58,4 +59,27 @@ def test_changed_profile_fetches_matching_stage():
 @pytest.mark.parametrize('capacity',[0,True,61,None,'8',3.5])
 def test_capacity_type_check(capacity):
     response = app.test_client().post(ROUTE+'/run',json={'capacity':capacity})
+    assert response.status_code == 422
+
+
+@pytest.mark.parametrize('review_slots',[0,True,61,None,'4',2.5])
+def test_review_slots_type_check(review_slots):
+    response = app.test_client().post(ROUTE+'/run',json={'review_slots':review_slots})
+    assert response.status_code == 422
+
+
+def test_release_stage_route_and_slot_reallocation():
+    web = app.test_client()
+    tight = web.post(ROUTE+'/run',json={'review_slots':1}).get_json()
+    wide = web.post(ROUTE+'/run',json={'review_slots':6}).get_json()
+    assert tight['feature_stamp'] == wide['feature_stamp']
+    assert tight['release_counts']['先复核'] <= wide['release_counts']['先复核']
+    found = web.get(ROUTE+'/stages/release_gate?review_slots=1')
+    assert found.status_code == 200
+    body = found.get_json()
+    assert body['key'] == 'release_gate' and body['run_id'] == tight['run_id']
+
+
+def test_unknown_field_rejected():
+    response = app.test_client().post(ROUTE+'/run',json={'release_notes': 1})
     assert response.status_code == 422

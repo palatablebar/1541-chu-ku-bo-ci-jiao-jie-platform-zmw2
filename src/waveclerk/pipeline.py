@@ -10,6 +10,8 @@ from .completion_bands import service as calibration_service
 from .order_mix import service as monitor_service
 from .aisle_dispatch import service as dispatch_service
 from .wave_recap import service as audit_service
+from .release_gate import service as release_service
+from .release_gate.contracts import DEFAULT_REVIEW_SLOTS, DIRECT, REVIEW, HOLD
 from .shift_vintage import contracts as window_contract
 
 PRESET = Path(__file__).resolve().parents[2] / 'sample_data' / 'pick_manifests_sample.json'
@@ -20,7 +22,8 @@ MODULES = (('pick_manifests', '波次入站'),
  ('completion_bands', '回放误差'),
  ('order_mix', '货型变化'),
  ('aisle_dispatch', '通道分派'),
- ('wave_recap', '交班凭证'))
+ ('wave_recap', '交班凭证'),
+ ('release_gate', '放行单签发'))
 DISPLAY = {'title': '出库波次交接台',
  'object_name': '拣货波次',
  'unit': '分钟',
@@ -105,7 +108,7 @@ def calibrate_cell(source, oversight):
     return parameters,verified,output
 
 
-def execute(documents, capacity=12, mode='balanced', *, as_of=96):
+def execute(documents, capacity=12, mode='balanced', *, as_of=96, review_slots=DEFAULT_REVIEW_SLOTS):
     intake, windows, state = worksheet(documents,as_of)
     features = feature_service.transform_windows(windows,state)
     kernel, fitted_calibration, (recent, shift) = calibrate_cell(features, state)
@@ -115,6 +118,13 @@ def execute(documents, capacity=12, mode='balanced', *, as_of=96):
     drift=monitor_service.scan_current(previous,features.live,state.fingerprint)
     coverage=monitor_service.coverage_by_group(features.calibration,features.live)
     allocation=dispatch_service.plan_jobs(checked_live,drift.domain,capacity,mode)
+    release_service.validate_slots(review_slots)
+    dispatched_jobs = tuple(job for job in allocation.jobs if job.state == '已分派')
+    release_ledger = release_service.sign_release(
+        dispatched_jobs, checked_live, features.replay, review_slots,
+        allocation.policy_trigger(), feature_stamp=state.fingerprint)
+    release_service.reconcile_release(release_ledger, allocation.jobs)
+    release_receipt = release_service.release_fingerprint(release_ledger)
     closed=audit_service.close_batch(documents,intake,windows,allocation,state.fingerprint,kernel.name,mode)
     performance=calibration_service.performance(evaluated)
     states = dict(closed.totals.states)
@@ -124,7 +134,10 @@ def execute(documents, capacity=12, mode='balanced', *, as_of=96):
         {'label': '候补', 'value': states.get('候补', 0)},
         {'label': '暂停及人工判读', 'value': states.get('暂停', 0) + states.get('人工判读', 0)},
         {'label': '额度结余', 'value': allocation.balance},
+        {'label': '放行直接/复核/压后', 'value': '/'.join(str(release_ledger.by_verdict()[name]) for name in (DIRECT, REVIEW, HOLD))},
+        {'label': '复核名额结余', 'value': release_ledger.balance},
     ]
+    release_lookup = {ticket.key: ticket for ticket in release_ledger.tickets}
     vectors = {item.key: item for item in features.live}
     row_list = rows_for(allocation, scored, vectors)
     operating_rows = dispatch_service.operating_ledger(row_list)
@@ -144,6 +157,8 @@ def execute(documents, capacity=12, mode='balanced', *, as_of=96):
         stage_at(5, f'{drift.status} · {len(drift.domain)} 张单据需外推判读', monitor_service.shift_evidence(drift, coverage) + operating_shift),
         stage_at(6, f'本班占用 {allocation.capacity-allocation.balance} / {allocation.capacity} 个工位单位', dispatch_service.action_evidence(allocation) + dispatch_service.operating_group(checked_live, allocation)),
         stage_at(7, f'处置凭证 {closed.stamp} · 额度守恒', audit_service.reconciliation_evidence(closed) + field_evidence['执行业务单']),
+        stage_at(8, f'放行凭证 {release_receipt.stamp} · 复核名额 {release_ledger.used_slots} / {release_ledger.slots}',
+                 release_service.release_evidence(release_ledger) + release_service.release_rows(release_ledger)),
     ]
     details[6]['operating_rows'] = operating_rows
     details[6]['operating_title'] = '装车交接账'
@@ -158,12 +173,21 @@ def execute(documents, capacity=12, mode='balanced', *, as_of=96):
         current = vectors[row['key']]
         row['alternatives'] = feature_service.render_interventions(current, state, estimate)
         row['joint_experiments'] = feature_service.render_joint_experiments(current,state,estimate)
+        gate = release_lookup.get(row['key'])
+        if gate is None:
+            row['release'] = None
+        else:
+            row['release'] = {'verdict': gate.verdict, 'reason': gate.reason,
+                              'zone_samples': gate.zone_samples, 'high_risk': gate.high_risk,
+                              'interval_ready': gate.interval_ready}
     details[7]['records'].extend(audit_service.site_checklist(row_list))
     details[7]['records'].extend(audit_service.intervention_summary(row_list))
     overview_report = {'capacity' : capacity, 'mode': mode, 'as_of': as_of, 'sample_hash': closed.batch_hash,
               'policy_hash': closed.policy_hash, 'feature_stamp': state.fingerprint,
               'model': kernel.name, 'run_id': closed.stamp, 'object_name': DISPLAY['object_name'],
               'unit': DISPLAY['unit'], 'sections': details, 'flow_counts': list(states.items()),
+              'review_slots': review_slots, 'release_run_id': release_receipt.stamp,
+              'release_counts': release_ledger.by_verdict(),
               'measures': {'lines': ('订单行数', '行'),
  'bulk_share': ('大件订单', '%'),
  'pickers': ('可用拣货员', '人'),
@@ -173,6 +197,6 @@ def execute(documents, capacity=12, mode='balanced', *, as_of=96):
     return overview_report
 
 
-def preview(capacity=12, mode='balanced'):
+def preview(capacity=12, mode='balanced', review_slots=DEFAULT_REVIEW_SLOTS):
     fixture = open_fixture()
-    return execute(fixture['records'], capacity, mode, as_of=fixture['as_of'])
+    return execute(fixture['records'], capacity, mode, as_of=fixture['as_of'], review_slots=review_slots)

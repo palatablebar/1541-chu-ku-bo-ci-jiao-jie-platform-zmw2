@@ -1,6 +1,7 @@
 **/__pycache__
 .pytest_cache
 .venv
+.deps
 .git
 .env
 .DS_Store

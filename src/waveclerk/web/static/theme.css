@@ -56,7 +56,7 @@ h1, h2, h3, p { overflow-wrap: anywhere; }
 input, select { border: 1px solid var(--line); border-radius: min(7px, var(--radius)); background: var(--bg); color: var(--ink); min-height: 34px; padding: 6px 9px; }
 .scenario input { width: 66px; font-family: var(--font-num); }
 .scenario button { background: var(--accent); border-color: var(--accent); color: var(--button-text, #fff); font-weight: 700; }
-.watch .kpis { width: 100%; display: grid; grid-template-columns: 1.27fr repeat(4, minmax(0, 1fr)); margin: var(--gap) 0; gap: 8px; }
+.watch .kpis { width: 100%; display: grid; grid-template-columns: repeat(auto-fit, minmax(132px, 1fr)); margin: var(--gap) 0; gap: 8px; }
 .watch .kpi { background: var(--surface); padding: 11px 13px; border: 1px solid var(--line); border-radius: var(--radius); min-width: 0; }
 .kpi dt { color: var(--quiet); font-size: 12px; line-height: 1.45; }
 .watch .kpi dd { margin: 6px 0 0; font: 650 clamp(18px, 2.10vw, 48px)/1 var(--font-num); color: var(--ink); }
@@ -85,6 +85,9 @@ tr:hover td { background: var(--wash); }
 .state { white-space: nowrap; padding: 2px 5px; border: 1px solid var(--line); border-radius: min(4px, var(--radius)); color: var(--quiet); }
 .state[data-state=已分派] { color: var(--accent); border-color: var(--accent); }
 .state[data-state=暂停] { color: var(--hold-color, #ad4a38); border-color: currentColor; }
+.state.release[data-state=直接放行] { color: #8fd6a4; border-color: #8fd6a4; }
+.state.release[data-state=先复核] { color: #f0d28a; border-color: #f0d28a; }
+.state.release[data-state=压后待核] { color: var(--hold-color, #f2ae9e); border-color: currentColor; }
 .detail-note { margin: 0 var(--pad) 10px; }
 .watch .record-fields { display: grid; grid-template-columns: max-content minmax(0, 1fr); padding: 4px var(--pad) 11px; gap: 7px 13px; margin: 11px 0 0; }
 .record-fields dt { color: var(--quiet); }

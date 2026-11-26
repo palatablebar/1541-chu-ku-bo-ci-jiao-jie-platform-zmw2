@@ -49,7 +49,8 @@ def test_work_order_types_keep_scope_and_valid_costs():
             total += work['cost']
         if work['state'] == '暂停':
             assert work['reason'] == 'BULKY_INTERLOCK'
-    assert total + info['metrics'][-1]['value'] == info['capacity']
+    capacity_balance = next(item['value'] for item in info['metrics'] if item['label'] == '额度结余')
+    assert total + capacity_balance == info['capacity']
 
 
 def test_replay_comparison_reports_finite_out_of_time_loss():

@@ -35,7 +35,8 @@ def test_reference_revision_signature_tracks_changes(observation):
 def test_sample_settlement_counts_match_worklist():
     report = preview()
     assert sum(count for _,count in report['flow_counts']) == len(report['rows'])
-    assert sum(row['cost'] for row in report['rows'] if row['state'] == '已分派') + report['metrics'][-1]['value'] == 12
+    capacity_balance = next(item['value'] for item in report['metrics'] if item['label'] == '额度结余')
+    assert sum(row['cost'] for row in report['rows'] if row['state'] == '已分派') + capacity_balance == 12
 
 
 def test_repeat_results_are_identical():

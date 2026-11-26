@@ -6,10 +6,15 @@ const endpoint = `/api/${code}`;
 const nav = [...document.querySelectorAll('[data-stage]')];
 let currentBatch = null;
 const order = {key:'单号',zone:'作业区',estimate:'估计',interval:'估计区间',state:'处置',cost:'用量',reason:'原因码',evidence:'处理依据',drivers:'主要影响项',missing:'缺测量',hits:'命中规则'};
-const visibleOrder = ['key','zone','estimate','state','cost'];
+const visibleOrder = ['key','zone','estimate','state','release'];
 let ledger;
 let focus = 6;
 let currentItem;
+
+function releaseText(ticket) {
+    if (!ticket?.release) return '—';
+    return ticket.release.verdict;
+}
 
 function valueOf(item) {
     if (item === null || item === undefined || item === '') return '—';
@@ -53,6 +58,13 @@ function rowsTable(records, keys, options={}) {
                 const badge = node('span',value[key],'state');
                 badge.dataset.state = value[key];
                 cell.append(badge);
+            } else if (key === 'release') {
+                const verdict = value[key]?.verdict;
+                if (verdict) {
+                    const badge = node('span',verdict,'state release');
+                    badge.dataset.state = verdict;
+                    cell.append(badge);
+                } else cell.textContent = '—';
             } else cell.textContent = valueOf(value[key]);
         }
     }
@@ -108,6 +120,17 @@ function showDetail() {
         const details = node('dl',undefined,'record-fields');
         Object.entries(order).forEach(([key,title]) => details.append(node('dt',title),node('dd',currentItem[key])));
         card.append(details);
+        if (currentItem.release) {
+            const gate = currentItem.release;
+            const release = node('dl',undefined,'record-fields');
+            release.append(
+                node('dt','放行结论'), node('dd',gate.verdict),
+                node('dt','放行原因'), node('dd',gate.reason),
+                node('dt','高风险'), node('dd',gate.high_risk ? '是' : '否'),
+                node('dt','可信区间'), node('dd',gate.interval_ready ? '完整' : '缺失'),
+                node('dt','本区回放样本'), node('dd',gate.zone_samples));
+            card.append(node('h3','放行单签发','inner-heading'),release);
+        }
         const plan = ledger.sections.find(section => section.operating_rows);
         const fieldNotes = plan?.operating_rows.filter(item => item['关联单据'] === currentItem.key);
         if (fieldNotes?.length) {
@@ -150,8 +173,12 @@ function showQueue() {
     if (!ledger) return;
     const sought = byId('filter').value.trim().toLocaleLowerCase('zh-CN');
     const state = byId('status-filter').value;
-    const rows = ledger.rows.filter(item => (!state || item.state === state) &&
-          (!sought || [item.key,item.zone,item.reason,item.evidence].some(text => text.toLocaleLowerCase('zh-CN').includes(sought))));
+    const rows = ledger.rows.filter(item => {
+      const releaseState = item.release?.verdict;
+      const stateMatch = !state || item.state === state || releaseState === state;
+      return stateMatch &&
+          (!sought || [item.key,item.zone,item.reason,item.evidence].some(text => text.toLocaleLowerCase('zh-CN').includes(sought)));
+    })
     byId('row-count').textContent = `${rows.length}/${ledger.rows.length} 条`;
     byId('work-rows').replaceChildren(rows.length ? rowsTable(rows,visibleOrder,{labels:order,choose:inspect}) : node('p','当前条件下没有匹配单据','empty'));
 }
@@ -162,6 +189,7 @@ function redraw(data) {
     byId('stamp').textContent = data.run_id;
     byId('capacity').value = data.capacity;
     byId('mode').value = data.mode;
+    byId('review-slots').value = data.review_slots;
     byId('kpis').replaceChildren(...data.metrics.map(item => {
         const result = node('div',undefined,'kpi');
         result.append(node('dt',item.label),node('dd',item.value));
@@ -208,7 +236,8 @@ byId('scenario').addEventListener('submit',async (event) => {
     submit.disabled = true;
     appendStatus('正在复算');
     try {
-        const data = {capacity:byId('capacity').valueAsNumber,strategy:byId('mode').value};
+        const data = {capacity:byId('capacity').valueAsNumber,strategy:byId('mode').value,
+                      review_slots:byId('review-slots').valueAsNumber};
         const result = await requestResult('/run',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...currentBatch,...data})});
         redraw(result);
         appendStatus('处置方案已更新');
